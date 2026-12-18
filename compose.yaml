@@ -1,0 +1,58 @@
+services:
+  db:
+    build: ./database
+    environment:
+      POSTGRES_DB: nirai
+      POSTGRES_USER: nirai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_demo_db_only}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U nirai -d nirai"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment: &backend-env
+      DATABASE_URL: postgresql+psycopg://nirai:${POSTGRES_PASSWORD:-local_demo_db_only}@db:5432/nirai
+      UPLOAD_DIR: /data/uploads
+      DEMO_MODE: ${DEMO_MODE:-1}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      SECURE_COOKIE: ${SECURE_COOKIE:-0}
+      OLLAMA_URL: ${OLLAMA_URL:-}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - uploads:/data/uploads
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment: *backend-env
+    command: ["python","-m","nirai.worker"]
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      api:
+        condition: service_healthy
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+volumes:
+  db:
+  uploads:
